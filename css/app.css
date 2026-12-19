@@ -362,3 +362,11 @@ select.input option{color:#111;background:#fff}
 .sell.cart-open .cart{border-radius:0}
 .bad-box{background:rgba(255,228,226,.82)} .warn-box{background:rgba(255,243,209,.85)}
 :root[data-theme=dark] .bad-box{background:rgba(120,40,44,.5)} :root[data-theme=dark] .warn-box{background:rgba(120,90,20,.45)}
+
+/* phone top bar: two compact rows - the full shop name on top, branch + sync + buttons below; the sync label becomes a dot while all is fine */
+@media(max-width:560px){
+  .topbar{flex-wrap:wrap;gap:4px 8px;padding:6px 10px;min-height:0}
+  .shopname{flex:1 1 100%;max-width:100%;font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip-b{flex:0 1 auto;max-width:40vw}
+  .sync.ok .st{display:none} .sync.ok{padding:6px 9px}
+}

@@ -78,6 +78,14 @@ ${st.balance > 0 ? `<tr class="b"><td>${esc(t('balance_due'))}</td><td class="r 
 ${st.warrantyDays ? `<div class="sm">${esc(t('repair_warranty'))}: ${st.warrantyDays} ${esc(t('days'))}${st.deliveredAt ? ` (${esc(fmtDate(st.deliveredAt))} → ${esc(fmtDate(st.deliveredAt + st.warrantyDays * 86400000))})` : ''}</div>` : ''}${footer()}`;
 }
 
+// cash handover slip (end of day / end of shift): lines = [[label, amount, bold?]...]
+export function handoverSlipHTML({ branch_id, period, who, lines, note }) {
+  const row = ([l, v, b]) => `<tr${b ? ' class="b"' : ''}><td>${esc(l)}</td><td class="r nw">${esc(money(v))}</td></tr>`;
+  return `${header(branch_id)}<div class="c b big">${esc(t('handover_slip'))}</div><div class="c sm">${esc(period)}${who ? '<br>' + esc(who) : ''}</div><hr>
+<table>${lines.map(row).join('')}</table>${note ? `<hr><div class="sm">${esc(note)}</div>` : ''}<hr>
+<div style="margin-top:26px">${esc(t('handover_by'))}: ____________</div><div style="margin-top:26px">${esc(t('handover_recv'))}: ____________</div><div class="sm" style="margin-top:10px">${esc(fmtDT(Date.now()))}</div>`;
+}
+
 export function saleText(s) {
   const sh = S.shop();
   return [`${sh.name} - ${S.branchName(s.branch_id)}`, `${t('receipt_no')}: ${s.receipt_no}`, fmtDT(s.ts), '',

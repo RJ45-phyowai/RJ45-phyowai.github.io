@@ -1,6 +1,6 @@
 // Service worker: caches the whole app so it opens with no internet. The server fills in BUILD and ASSETS,
 // so every code change automatically refreshes the cache. API calls are never cached.
-const BUILD = 'bbb797b47e';
+const BUILD = '3e2c9672e0';
 const ASSETS = ["/", "/css/app.css", "/icons/app.ico", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png", "/icons/icon.svg", "/index.html", "/js/app.js", "/js/barcode.js", "/js/db.js", "/js/i18n.js", "/js/icons.js", "/js/receipt.js", "/js/scan.js", "/js/store.js", "/js/strings.js", "/js/sync.js", "/js/theme.js", "/js/util.js", "/js/views/customers.js", "/js/views/home.js", "/js/views/import.js", "/js/views/labels.js", "/js/views/repairs.js", "/js/views/reports.js", "/js/views/returns.js", "/js/views/sell.js", "/js/views/settings.js", "/js/views/shifts.js", "/js/views/stock.js", "/js/views/suppliers.js", "/js/views/warranty.js", "/manifest.webmanifest", "/config.js"];
 const CACHE = 'pos-' + BUILD;
 

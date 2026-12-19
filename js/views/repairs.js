@@ -189,6 +189,7 @@ function deliver(tk, st, done) {
     bal > 0 ? [field(t('pay_now'), amt, tk.customer_id ? t('rest_credit') : t('rest_needs_customer')), field(t('method'), mt)] : null, field(t('repair_warranty') + ' (' + t('days') + ')', wd)), { actions: [h('button', { class: 'btn primary', type: 'button', onclick: async () => {
     const pay = Math.floor(+amt.value || 0);
     if (bal > 0 && pay < bal && !tk.customer_id) return toast(t('err_need_customer'), 'bad');
+    if (st.estimate > 0 && st.total === 0 && st.paid === 0 && !await confirmBox(t('deliver_no_charge', { est: money(st.estimate) }), { danger: true, okText: t('deliver_anyway') })) return;
     const ts = Date.now(), docs = [];
     if (pay > 0) docs.push(['ticket_events', { id: uid(), ticket_id: tk.id, type: 'payment', kind: 'payment', amount: pay, method: mt.value, ts, user_name: S.state.user.name }]);
     docs.push(['ticket_events', { id: uid(), ticket_id: tk.id, type: 'status', status: 'delivered', warranty_days: Math.min(3650, Math.max(0, Math.floor(+wd.value || 0))), ts: ts + 1, user_name: S.state.user.name }]);

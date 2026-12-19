@@ -144,7 +144,7 @@ function drawSync(st) {
   const cls = st.authExpired || st.licenseBlocked ? 'bad' : st.online ? (st.pending ? 'warn' : 'ok') : 'off';
   syncEl.className = 'sync ' + cls;
   const txt = st.licenseBlocked ? t('license_problem') : st.authExpired ? t('relogin') : st.online ? (st.syncing ? t('syncing') : st.pending ? `${t('pending')} ${st.pending}` : t('online')) : (st.pending ? `${t('offline')} · ${st.pending}` : t('offline'));
-  clear(syncEl, h('i', {}), txt);
+  clear(syncEl, h('i', {}), h('span', { class: 'st' }, txt));
   if (st.authExpired && !document.querySelector('.relogin')) {
     modal(t('relogin'), h('div', { class: 'relogin' }, t('relogin_hint')), { actions: [h('button', { class: 'btn primary', type: 'button', onclick: async () => { await sync.logout(); location.reload(); } }, t('login'))] });
   }

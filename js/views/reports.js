@@ -6,6 +6,7 @@ import { showReceipt } from './sell.js';
 import { voidSale } from './stock.js';
 import { openReturn, hasReturnable } from './returns.js';
 import { drawShifts } from './shifts.js';
+import { printHTML, handoverSlipHTML } from '../receipt.js';
 
 export const title = () => t('nav_reports');
 let tab = 'sales', from = Date.now(), to = Date.now(), branchSel = '', body;
@@ -130,19 +131,56 @@ function drawItems() {
 }
 
 // end-of-day cash count
+// everything that happened in one branch on one day (shared by the screen, the CSV and the handover slip)
+function dayData(bid, day, end) {
+  const inB = x => x.branch_id === bid, methods = {}, add = (m, v) => { methods[m] = (methods[m] || 0) + v; };
+  const sales = S.sales().filter(x => inB(x) && x.ts >= day && x.ts <= end && !S.isVoided(x)).sort((x, y) => x.ts - y.ts);
+  for (const x of sales) for (const p of x.payments || []) add(p.method, p.amount);
+  for (const p of S.col.payments.values()) if (inB(p) && p.ts >= day && p.ts <= end) add(p.method, p.amount);
+  for (const r of S.col.sale_returns.values()) if (inB(r) && r.ts >= day && r.ts <= end && r.refund?.amount) add(r.refund.method, -r.refund.amount);
+  for (const evs of S.idx.evByTicket.values()) for (const e of evs) if (e.type === 'payment' && e.ts >= day && e.ts <= end) {
+    const tk = S.col.tickets.get(e.ticket_id); if (tk && !S.idx.delTickets.has(tk.id) && inB(tk)) add(e.method, e.kind === 'refund' ? -e.amount : e.amount);
+  }
+  const exps = S.expenses().filter(e => inB(e) && e.ts >= day && e.ts <= end).sort((x, y) => x.ts - y.ts);
+  const delivered = S.tickets().filter(inB).map(tk => ({ tk, st: S.ticketState(tk) })).filter(x => x.st.status === 'delivered' && x.st.deliveredAt >= day && x.st.deliveredAt <= end);
+  return { sales, methods, exps, delivered, cash: methods.cash || 0 };
+}
+
+function dayLines(d, counted) {
+  const lines = [[`${t('sales_total')} (${d.sales.length})`, sum(d.sales, x => x.total)]];
+  const credit = sum(d.sales, x => x.due); if (credit) lines.push([t('credit_given'), credit]);
+  if (d.delivered.length) lines.push([`${t('repair_income')} (${d.delivered.length})`, sum(d.delivered, x => x.st.total)]);
+  for (const [m, v] of Object.entries(d.methods)) if (v && m !== 'cash') lines.push([t('pay_' + m), v]);
+  if (d.exps.length) lines.push([t('expenses'), sum(d.exps, e => e.amount)]);
+  lines.push([t('expected_cash'), d.cash, true]);
+  if (counted !== '' && counted != null) { lines.push([t('counted_cash'), +counted || 0]); lines.push([t('difference'), (+counted || 0) - d.cash, true]); }
+  return lines;
+}
+
+function exportDay(bid, day, end) {
+  const d = dayData(bid, day, end), br = S.branch(bid) || {};
+  const paid = x => sum(x.payments || [], p => p.amount);
+  const rows = [[S.shop().name, S.branchName(bid), fmtDate(day)], [], [t('csv_section_summary')], ...dayLines(d, ''),
+    [], [t('csv_section_sales')], [t('receipt_no'), t('date'), t('cashier'), t('customer'), t('total'), t('paid'), t('owed')],
+    ...d.sales.map(x => [x.receipt_no, fmtDT(x.ts), x.user_name, x.customer_name, x.total, paid(x), S.saleBalance(x)]),
+    [], [t('expenses')], [t('category'), t('note'), t('amount')], ...d.exps.map(e => [t('exp_' + e.category), e.note || '', e.amount]),
+    [], [t('nav_repairs')], [t('ticket_no'), t('brand_model'), t('total')], ...d.delivered.map(x => [x.tk.ticket_no, x.tk.brand_model, x.st.total])];
+  download(`day-${fmtDate(day)}-${br.code || 'shop'}.csv`, csv(rows));
+}
+
 function drawClose() {
   const day = startOfDay(from), end = endOfDay(from);
   const bid = S.isOwner() ? (branchSel || S.state.branchId) : S.state.branchId;
-  const sales = S.sales().filter(s => s.branch_id === bid && s.ts >= day && s.ts <= end && !S.isVoided(s));
-  const cash = sum(sales, s => sum((s.payments || []).filter(p => p.method === 'cash'), p => p.amount)) +
-    sum([...S.col.payments.values()].filter(p => p.branch_id === bid && p.ts >= day && p.ts <= end && p.method === 'cash'), p => p.amount);
-  const cashRefunds = sum([...S.col.sale_returns.values()].filter(r => r.branch_id === bid && r.ts >= day && r.ts <= end && r.refund?.method === 'cash'), r => r.refund.amount);
-  let rc = 0;
-  for (const ev of S.idx.evByTicket.values()) for (const e of ev) if (e.type === 'payment' && e.method === 'cash' && e.ts >= day && e.ts <= end) { const tk = S.col.tickets.get(e.ticket_id); if (tk && !S.idx.delTickets.has(tk.id) && tk.branch_id === bid) rc += e.kind === 'refund' ? -e.amount : e.amount; }
-  const counted = h('input', { class: 'input', type: 'number', min: 0, inputMode: 'numeric' }), diff = h('b', {});
-  counted.oninput = () => { const d = (+counted.value || 0) - (cash - cashRefunds + rc); diff.textContent = counted.value === '' ? '' : (d > 0 ? '+' : '') + money(d); diff.className = d === 0 ? 'ok-text' : 'bad-text'; };
-  clear(body, h('div', { class: 'stats' }, stat(S.branchName(bid) + ' · ' + fmtDate(day), '', ''), stat(t('cash_sales'), money(cash - cashRefunds), `${sales.length} ${t('receipts')}` + (cashRefunds ? ` · ${t('refunds')}: -${money(cashRefunds)}` : '')), stat(t('cash_repairs'), money(rc), ''), stat(t('expected_cash'), money(cash - cashRefunds + rc), '')),
-    h('div', { class: 'form' }, field(t('counted_cash'), counted), h('div', {}, t('difference') + ': ', diff)), h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, '🖨 ' + t('print')));
+  const d = dayData(bid, day, end), counted = h('input', { class: 'input', type: 'number', min: 0, inputMode: 'numeric' }), diff = h('b', {});
+  const repairCash = d.cash - sum(d.sales, x => sum((x.payments || []).filter(p => p.method === 'cash'), p => p.amount)) - sum([...S.col.payments.values()].filter(p => p.branch_id === bid && p.ts >= day && p.ts <= end && p.method === 'cash'), p => p.amount)
+    + sum([...S.col.sale_returns.values()].filter(r => r.branch_id === bid && r.ts >= day && r.ts <= end && r.refund?.method === 'cash'), r => r.refund.amount);
+  const saleCash = d.cash - repairCash;
+  counted.oninput = () => { const x = (+counted.value || 0) - d.cash; diff.textContent = counted.value === '' ? '' : (x > 0 ? '+' : '') + money(x); diff.className = x === 0 ? 'ok-text' : 'bad-text'; };
+  const slip = () => printHTML(handoverSlipHTML({ branch_id: bid, period: fmtDate(day), who: S.state.user.name, lines: dayLines(d, counted.value) }));
+  clear(body, h('div', { class: 'stats' }, stat(S.branchName(bid) + ' · ' + fmtDate(day), '', ''), stat(t('cash_sales'), money(saleCash), `${d.sales.length} ${t('receipts')}`), stat(t('cash_repairs'), money(repairCash), ''), stat(t('expected_cash'), money(d.cash), '')),
+    h('div', { class: 'form' }, field(t('counted_cash'), counted), h('div', {}, t('difference') + ': ', diff)),
+    h('div', { class: 'row wrap' }, h('button', { class: 'btn', type: 'button', onclick: () => window.print() }, '🖨 ' + t('print')), h('button', { class: 'btn', type: 'button', onclick: slip }, '🧾 ' + t('handover_slip')),
+      h('button', { class: 'btn', type: 'button', onclick: () => exportDay(bid, day, end) }, '⬇ ' + t('daily_csv'))));
 }
 
 // owner: all branches side by side for the chosen period

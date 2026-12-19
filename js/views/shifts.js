@@ -1,5 +1,6 @@
 // Cash drawer shifts: open with a float, close with a count; the difference is recorded.
-import { h, clear, field, modal, toast, money, fmtDT, uid } from '../util.js';
+import { h, clear, field, modal, toast, confirmBox, money, fmtDT, uid } from '../util.js';
+import { printHTML, handoverSlipHTML } from '../receipt.js';
 import * as S from '../store.js';
 import { t } from '../i18n.js';
 
@@ -28,6 +29,14 @@ export function cashFlow(bid, a, b) {
 
 export function expectedCash(sh, now = Date.now()) { const f = cashFlow(sh.branch_id, sh.ts, now); return { ...f, expected: (sh.opening || 0) + f.net }; }
 
+// the slip a cashier hands over together with the cash
+export function shiftSlip(d) {
+  const lines = [[t('shift_opening'), d.opening || 0], [t('cash_sales') + ' / ' + t('cash_repairs'), d.expected - (d.opening || 0)]];
+  if (d.paid_out) lines.push([t('shift_paid_out'), -d.paid_out]);
+  lines.push([t('shift_expected'), d.expected - (d.paid_out || 0), true], [t('counted_cash'), d.counted, true], [t('difference'), d.diff]);
+  printHTML(handoverSlipHTML({ branch_id: d.branch_id, period: `${fmtDT(d.opened_ts)} → ${fmtDT(d.ts)}`, who: d.user_name, lines, note: d.note }));
+}
+
 export function openShiftDialog(done) {
   const bid = S.state.branchId;
   if (openShift(bid)) return toast(t('shift_already_open'), 'bad');
@@ -55,8 +64,10 @@ export function closeShiftDialog(sh, done) {
     h('button', { class: 'btn primary', type: 'button', onclick: async () => {
       if (counted.value === '') return toast(t('shift_count_needed'), 'bad');
       const paid = Math.max(0, Math.round(+out.value || 0)), c = Math.round(+counted.value);
-      await S.commit([['shifts', { id: sh.id + ':c', kind: 'close', shift_id: sh.id, branch_id: sh.branch_id, opened_ts: sh.ts, opening: sh.opening || 0, expected: e.expected, paid_out: paid, counted: c, diff: c - (e.expected - paid), note: note.value.trim(), ts: now, user_name: S.state.user.name, opened_by: sh.user_name }]]);
+      const rec = { id: sh.id + ':c', kind: 'close', shift_id: sh.id, branch_id: sh.branch_id, opened_ts: sh.ts, opening: sh.opening || 0, expected: e.expected, paid_out: paid, counted: c, diff: c - (e.expected - paid), note: note.value.trim(), ts: now, user_name: S.state.user.name, opened_by: sh.user_name };
+      await S.commit([['shifts', rec]]);
       m.close(); toast(t('saved'), 'ok'); done?.();
+      if (await confirmBox(t('handover_slip') + '?', { okText: t('print'), cancelText: t('close') })) shiftSlip(rec);
     } }, t('shift_close'))] });
 }
 
@@ -66,7 +77,7 @@ export function drawShifts(body, bid) {
   const cur = S.isOwner() ? S.branches().map(b => openShift(b.id)).filter(Boolean) : [openShift(S.state.branchId)].filter(Boolean);
   clear(body,
     cur.length ? h('div', { class: 'blk' }, cur.map(x => h('div', {}, '● ', t('shift_running'), ' — ', S.branchName(x.branch_id), ' · ', fmtDT(x.ts), ' · ', x.user_name))) : null,
-    list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, h('th', {}, t('shift_closed_at')), S.isOwner() ? h('th', {}, t('branch')) : null, h('th', {}, t('cashier')), h('th', { class: 'r' }, t('shift_expected')), h('th', { class: 'r' }, t('counted_cash')), h('th', { class: 'r' }, t('difference')))),
+    list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, h('th', {}, t('shift_closed_at')), S.isOwner() ? h('th', {}, t('branch')) : null, h('th', {}, t('cashier')), h('th', { class: 'r' }, t('shift_expected')), h('th', { class: 'r' }, t('counted_cash')), h('th', { class: 'r' }, t('difference')), h('th', {}))),
       h('tbody', {}, list.map(d => h('tr', {}, h('td', {}, fmtDT(d.ts)), S.isOwner() ? h('td', {}, S.branchName(d.branch_id)) : null, h('td', {}, d.user_name), h('td', { class: 'r' }, money(d.expected - (d.paid_out || 0))), h('td', { class: 'r' }, money(d.counted)),
-        h('td', { class: 'r ' + (d.diff === 0 ? 'ok-text' : 'bad-text') }, (d.diff > 0 ? '+' : '') + money(d.diff))))))) : h('div', { class: 'empty' }, t('no_results')));
+        h('td', { class: 'r ' + (d.diff === 0 ? 'ok-text' : 'bad-text') }, (d.diff > 0 ? '+' : '') + money(d.diff)), h('td', { class: 'r' }, h('button', { class: 'btn sm', type: 'button', title: t('handover_slip'), onclick: () => shiftSlip(d) }, '🧾'))))))) : h('div', { class: 'empty' }, t('no_results')));
 }
